@@ -166,14 +166,14 @@ Failure:
 | `code` | string | Machine-readable error code on failure; see Section 11 |
 | `message` | string | English description on failure, for logging/display only; do not use it in program logic |
 
-Endpoints that do not use the envelope or use a different format are noted in their own sections: `/api/v1/files/*` (raw files), `/api/v1/events/stream` (SSE), diagnostic bundle download (binary), `/api/v1/usb/mode` and `/api/v1/imu/stream` (HTTP status stays 200 on failure; check `ok`), and the calibration status endpoints marked "raw JSON" in Section 8.
+Endpoints that do not use the envelope or use a different format are noted in their own sections: `/api/v1/files/*` (raw files), `/api/v1/events/stream` (SSE), diagnostic bundle download (binary), `/api/v1/usb/mode` (envelope without `req_id`), `/api/v1/imu/stream` (HTTP status stays 200 on failure; check `ok`), and the calibration status endpoints marked "raw JSON" in Section 8.
 
 ### 5.2 HTTP status codes
 
 | Status code | Corresponding `code` |
 |-|-|
 | 200 | Success |
-| 400 | `bad_request`, `invalid_id`, `invalid_argument`, `out_of_range` |
+| 400 | `bad_request`, `invalid_id`, `invalid_argument`, `out_of_range`, `invalid_mode` (`usb/mode`) |
 | 404 | `not_found`, `unsupported_target` |
 | 409 | All other error codes (state conflicts, e.g. `disk_unmounted`, `pairing_busy`, `too_many_streams`, `preview_active`) |
 | 429 | Diagnostic bundle requested too frequently |
@@ -214,7 +214,7 @@ Endpoints that do not use the envelope or use a different format are noted in th
 |-|-|-|
 | `operational_state` | string | `CREATE` / `INIT` / `STANDBY` (idle, ready to record) / `STARTING` / `RECORDING` / `STOPPING` / `ERROR` / `EXIT` |
 | `guard_reason` | string | The reason currently **preventing recording from starting**; an empty string means recording is allowed. Values: see 11.2 |
-| `calibration_task` | string | Calibration / self-check task in progress: `calibrating` (RoboCap or wrist camera calibration) / `selfcheck_running` (manual geometry self-check) / `imu_calibrating` (IMU intrinsic calibration); recording is rejected while non-empty; an empty string means none |
+| `calibration_task` | string | Calibration / self-check task in progress: `calibrating` (RoboCap or wrist camera calibration) / `selfcheck_running` (manual geometry self-check) / `imu_calibrating` (IMU intrinsic calibration); recording is rejected while non-empty; an empty string means none. **Not returned by any endpoint**: `GET /api/v1/health`, `GET /api/v1/recording` and MQTT `prop/all` all leave it out. Detect the condition from the `code` of `POST /api/v1/recording/start`, the `RECORD_REFUSED` event, or the status endpoints of each task in Section 8 |
 | `is_recording` | bool | Whether the recording pipeline is running |
 | `is_recording_key_on` | bool | Desired recording state (true once a start is requested via button / API) |
 | `session_dir` | string | Current recording session directory (path on the device); empty when not recording |
@@ -556,9 +556,9 @@ Use the file names returned by the API; do not construct them yourself.
 
 Since: firmware 1.4.1 or earlier
 
-Lists recording sessions, newest first.
+Lists recording sessions, newest first. If the storage holds directories of more than one device ID, sessions are grouped by device ID and are newest first within each group.
 
-Query parameters: `limit` (default 50, minimum 1).
+Query parameters: `limit` (default 50, minimum 1, no maximum). There is no offset or paging: to reach older sessions, raise `limit`.
 
 Response `data` (array):
 
@@ -1205,6 +1205,7 @@ Not intended for client applications; listed so that every endpoint the firmware
 | `POST /api/v1/slaves` | 1.4.1 or earlier | Add one wrist ID (`{"id":"…"}`) to the bound-wrist list without the pairing flow; use 7.7 pairing instead |
 | `GET /api/v1/slaves/{id}/ip` | 1.4.3 | Current IP of a bound wrist (`{"ip":"…"}`, empty when unknown); used by the wrist diagnostic bundle |
 | `POST /api/v1/slam/start`, `POST /api/v1/slam/stop`, `GET /api/v1/slam/status` | 1.4.3 | On-device SLAM evaluation (development) |
+| `GET /api/v1/speaker`, `POST /api/v1/speaker`, `POST /api/v1/speaker/test` | 1.4.4 (not yet released) | Voice prompts on the board speaker (test version, off by default). `data`: `{"enabled":false,"volume":80,"available":true}`. POST body: `enabled` (bool) and/or `volume` (0–100, clamped), persisted; otherwise `invalid_argument`. `speaker/test` plays a test prompt |
 | `GET /api/v1/dmc_lock` | 1.4.3 | State of the DDR frequency lock held during recording (diagnostics) |
 | `GET /api/v1/preview/bitrate`, `POST /api/v1/preview/bitrate` | 1.4.1 or earlier | **Removed behaviour**: GET only says the setting no longer applies; POST returns HTTP 410 `gone`. Pass `bitrate_kbps` in `preview_switch` instead (9.4) |
 | `GET /api/status`, `GET /api/device` | 1.4.1 or earlier | Legacy endpoints from before `/api/v1`; use `GET /api/v1/health` / `GET /api/v1/device` |
@@ -2344,7 +2345,7 @@ Events whose level is written as `INFO / WARN` take one of those levels dependin
 | `WRIST_IMU_INTRINSIC_APPLIED` | RoboCap | INFO | The wrist confirmed that it stored the IMU intrinsics RoboCap solved for it. | `device`, `calib_id`, `record` |
 | `WRIST_IMU_INTRINSIC_REFUSED` | RoboCap | WARN | The wrist refused the IMU intrinsics RoboCap solved for it, and the wrist's previous values are unchanged; error gives the reason. | `device`, `error` |
 
-#### Storage (37)
+#### Storage (39)
 
 | Event code | Device | Level | Meaning | data fields |
 |-|-|-|-|-|
@@ -2378,9 +2379,11 @@ Events whose level is written as `INFO / WARN` take one of those levels dependin
 | `TRIM_DONE` | RoboCap | INFO | Space reclamation completed; the event states how many slices were used, the total duration, the **longest single-slice duration**, and the free space after reclamation. | `source`, `slices`, `duration_ms`, `worst_slice_ms`, `free_mb` |
 | `TRIM_SKIPPED` | RoboCap | INFO | No reclamation this time; reason in the event states why: the device is busy (recording/update/export), there is no newly freed space, the freed amount is too small and is being accumulated, or the last reclamation was too recent. | `source`, `reason` |
 | `TRIM_START` | RoboCap | INFO | The device started reclaiming the space occupied by deleted files on the recording disk (telling the storage chip which blocks are free). This runs only when the device is idle, in small chunks, and can be interrupted by recording at any time. | `source`, `offset`, `chunk_mb` |
+| `USB_DEVICE_ROLE` | RoboCap | INFO | The USB-C port is back in device role (USB stick removed); USB drive export and the USB network are available again. Since 1.4.4 (not yet released). | — |
 | `USB_EXPORT_PREPARE` | RoboCap | INFO | A computer connection was detected; recording is being stopped before export. | `recording` |
 | `USB_HOST_CONNECTED` | RoboCap | INFO | A computer USB data cable was plugged in; the storage switches to USB drive mode. | `recording` |
 | `USB_HOST_DISCONNECTED` | RoboCap | INFO | The computer USB data cable was unplugged; the storage is back on the device. | — |
+| `USB_HOST_ROLE` | RoboCap | INFO | The USB-C port switched to host role (a USB stick is plugged in); USB drive export and the USB network are unavailable meanwhile. Since 1.4.4 (not yet released). | — |
 | `USB_MODE_SET` | RoboCap | INFO | The USB-C data port mode was changed (export or network). | `mode` |
 | `USB_NET_CONNECTED` | RoboCap | INFO | A computer connected in USB network mode; the device address is cap_ip. | `cap_ip` |
 | `USB_NET_UNSUPPORTED` | RoboCap | ERROR | The kernel does not support the USB network adapter function; USB network mode is unavailable. | — |
@@ -2405,7 +2408,7 @@ Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 | Event code | Device | Level | Meaning | data fields |
 |-|-|-|-|-|
 | `CONTROL_LINK_DOWN` | Wrist | WARN | The control channel (MQTT) between the wrist and RoboCap is down; data streams continue for now. | `data_links` |
-| `LINK_ABORT` | Wrist | WARN | While not recording, the control channel was down for too long and the wrist stopped its data streams. (A link drop during recording does not produce this event; it produces LINK_OUTAGE_BUFFERING instead.) | `reason`, `control_down_ms` |
+| `LINK_ABORT` | Wrist | WARN | While not recording, the control channel was down for too long and the wrist stopped its data streams. (A link drop during recording does not produce this event; it produces LINK_OUTAGE_BUFFERING instead, a wrist INFO event that is not forwarded.) | `reason`, `control_down_ms` |
 | `LINK_STATE` | Wrist | INFO / WARN | The connection state between the wrist and RoboCap changed (WARN means disconnected). | `state` |
 | `SLAVE_DISCOVERED` | RoboCap | INFO | An unpaired wrist requesting binding was discovered. | `device` |
 | `SLAVE_OFFLINE` | RoboCap | WARN | A bound wrist's heartbeat timed out; it is offline. | `device`, `timeout_ms` |
@@ -2457,8 +2460,8 @@ Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 | `POWER_CHARGER_RESTORED` | RoboCap | INFO | The charger chip is readable again. | — |
 | `POWER_CHARGER_UNAVAILABLE` | RoboCap | WARN | The charger chip cannot be read; battery readings are unavailable, and recording protection uses only voltage. | `error` |
 | `POWER_CHARGE_STATE` | RoboCap | INFO | Charging state changed (charging started/stopped, fully charged). | `prev`, `next`, `battery_uah`, `charging_power`, `charging_voltage` |
-| `POWER_LOW` | RoboCap | WARN | Battery charge is below the recording threshold; new recordings cannot start. | `battery_uah`, `threshold_uah`, `charge_status` |
-| `POWER_OK` | RoboCap | INFO | Battery charge is back above the recording threshold. | `battery_uah`, `charge_status` |
+| `POWER_LOW` | RoboCap | WARN | Battery charge is below the low-battery threshold (`threshold_uah`, 7,000,000 µAh) and the battery is not charging. Warning only: it does not set `guard_reason` and does not block recording; recording is gated on input voltage (`low_vin`). | `battery_uah`, `threshold_uah`, `charge_status` |
+| `POWER_OK` | RoboCap | INFO | Battery charge is back above the low-battery threshold, or charging started. | `battery_uah`, `charge_status` |
 | `POWER_PD_INPUT_LIMIT` | RoboCap | INFO | The input current limit was adjusted based on the fast-charge negotiation result. | `limit_ua` |
 | `POWER_SUPPLY_FAULT` | RoboCap | WARN | A power supply is connected but there is no charging current (insufficient supply power or a cable problem). | `charging_current_ua`, `battery_uv` |
 | `POWER_VBUS_LOST` | RoboCap | INFO / WARN | External power (USB-C/power supply) was disconnected; running on battery. | `vbus_uv`, `iin_ua`, `battery_uv` |
@@ -2467,7 +2470,7 @@ Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 | `POWER_VIN_OK` | RoboCap | INFO / WARN | Input voltage is back to normal. | `prev`, `next`, `vin_mv`, `low_mv`, `recover_mv` |
 | `POWER_VIN_UNKNOWN` | RoboCap | INFO / WARN | Input voltage cannot be read; recording protection is temporarily unavailable. | `prev`, `next`, `vin_mv`, `low_mv`, `recover_mv` |
 
-#### Network (8)
+#### Network (10)
 
 | Event code | Device | Level | Meaning | data fields |
 |-|-|-|-|-|
@@ -2475,6 +2478,8 @@ Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 | `NET_MQTT_CLIENT_ONLINE` | RoboCap | INFO | A client (app/web page/wrist) connected to the messaging service. | `client_id` |
 | `NET_MQTT_CONNECTED` | RoboCap | INFO | The internal messaging service (MQTT) is connected. | `errcode` |
 | `NET_MQTT_DISCONNECTED` | RoboCap | WARN | The internal messaging service (MQTT) disconnected; the app and wrists temporarily cannot control the device. | `errcode` |
+| `NET_WIFI_CONNECTED` | RoboCap | INFO | The external WiFi (wlan0) is connected again after a `NET_WIFI_DISCONNECTED`. Since 1.4.4 (not yet released). | `if` |
+| `NET_WIFI_DISCONNECTED` | RoboCap | WARN | The external WiFi (wlan0) was connected and has now been down for more than 6 seconds. A device that never joined a network does not emit it. Since 1.4.4 (not yet released). | `if`, `down_ms` |
 | `WIFI_CONFIG_REQUEST` | RoboCap | INFO | A configuration request to connect to an external WiFi network was received. | `source`, `ssid`, `req_id` |
 | `WIFI_CONNECT_RESULT` | RoboCap | INFO | A WiFi connection initiated from the web page has a result: connected means the device joined the network and obtained an IP; for failed, reason is wrong_password (wrong password), timeout (network not found or not associated), or dhcp_timeout (associated but no address obtained). | `ssid`, `result`, `reason`, `ip`, `elapsed_ms` |
 | `WIFI_POWER_SAVE` | Wrist | INFO / WARN | Wrist WiFi power-save mode state (WARN means power save cannot be disabled, and time sync accuracy degrades). | `ifname`, `iw`, `iw_detail`, `driver_lps_off`, `lps_detail` |
@@ -2499,13 +2504,14 @@ Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 | `OTA_STALE_IMAGE_REMOVED` | RoboCap | INFO | A leftover old update package was deleted. | `bytes` |
 | `OTA_START` | RoboCap | INFO | The firmware update package passed verification; the update is starting. | `image`, `from`, `to`, `bytes`, `sha256`, `signed` |
 
-#### Security (3)
+#### Security (4)
 
 | Event code | Device | Level | Meaning | data fields |
 |-|-|-|-|-|
 | `KEY_FILE_CORRUPT` | RoboCap | ERROR | The data encryption public key file is invalid; recordings will not be encrypted (plaintext). | `path`, `error`, `fallback`, `quarantine_error` |
 | `KEY_RESTORED_FROM_BACKUP` | RoboCap | WARN | The data encryption public key was restored from backup. | `path`, `backup` |
 | `KEY_RESTORE_FAILED` | RoboCap | ERROR | Restoring the data encryption public key failed; recordings are not encrypted. | `path`, `error` |
+| `WIFI_CONFIG_VIA_MQTT` | RoboCap | WARN | WiFi credentials were sent over the old MQTT path (deprecated; use `POST /api/v1/wifi/connect`). Emitted once per boot; the password is not part of the event. | `ssid`, `service` |
 
 #### Configuration (4)
 
@@ -2531,7 +2537,7 @@ Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 | `RCC_QUEUE_OVERFLOW` | RoboCap | ERROR | The device's internal event queue is full; some status polls were dropped and the device responds more slowly. | `cap`, `dropped`, `event_id`, `state` |
 | `RCC_QUEUE_SATURATED` | RoboCap | CRITICAL | The device's internal event queue is severely congested; external control requests (app/MQTT) are rejected. | `cap`, `ceiling`, `rejected`, `event_id` |
 | `RTC_INVALID` | RoboCap | WARN | The backup battery of the real-time clock chip has failed: time is not retained after power loss, and the device returns to 2021-01-01 on every boot until it syncs time over the network. | `kernel`, `boot_epoch_s`, `looks_like_fallback` |
-| `SYS_BLOCKED` | RoboCap | WARN | Recording is not allowed right now (recording protection active); reason gives the cause: low battery/voltage, storage not mounted or out of space, formatting, USB drive export or update in progress. | `reason`, `battery_uah`, `disk_mounted`, `disk_free_mb` |
+| `SYS_BLOCKED` | RoboCap | WARN | Recording is not allowed right now (recording protection active); reason is the `guard_reason` value (11.2): low input voltage, storage not mounted or out of space, formatting, USB drive export, update in progress, or a wrist position conflict. `battery_uah` is informational; battery charge is not a guard. | `reason`, `battery_uah`, `disk_mounted`, `disk_free_mb` |
 | `SYS_EXIT` | RoboCap | INFO | The program exited normally. | — |
 | `SYS_SHUTDOWN` | RoboCap | INFO | The program received a shutdown/reboot signal and is exiting. | `signal` |
 | `SYS_STATE` | RoboCap | INFO / WARN | The device operating state changed (initializing/ready/recording/stopping, etc.). WARN when entering INIT, with the reason recording is not possible. | `prev`, `next`, `key_on`, `disk_ok`, `power_ok`, `reason` |
