@@ -2,7 +2,7 @@
 
 Applies to firmware: 1.4.3-rc7 (latest release). Items marked "1.4.4 (not yet released)" are only in development builds and may still change.
 
-Every endpoint lists the firmware version that introduced it ("Since"). "1.4.1 or earlier" means it is in 1.4.1, the oldest release whose source is on record. Items marked "1.4.4 (not yet released)" are not in any official release yet; the latest release is 1.4.3-rc7.
+Every endpoint lists the firmware version that introduced it ("Since"). "1.4.1 or earlier" means it is in 1.4.1, the oldest release whose source is on record.
 
 ---
 
@@ -831,7 +831,7 @@ Request body:
 | `channels` | bool[2] | No | `[left, right]`; both on by default |
 | `batch` | int | No | Samples per packet, 1–100; default 10 |
 
-Response: `{"ok":…,"code":"…","message":"…","data":<same as GET>}`. **HTTP status stays 200 on failure.**`code` values: `invalid_payload`, `not_ready`, `recording`, `invalid_batch`, `invalid_channels`, `no_imu`.
+Response: `{"ok":…,"code":"…","message":"…","data":<same as GET>}`. **HTTP status stays 200 on failure.** `code` values: `invalid_payload`, `not_ready`, `recording`, `invalid_batch`, `invalid_channels`, `no_imu`.
 
 Equivalent MQTT service: `imu_switch` (see 9.4).
 
@@ -1090,8 +1090,6 @@ Generates and downloads a RoboCap diagnostic bundle (logs, events, redacted conf
 Since: firmware 1.4.1 or earlier
 
 Fetches a wrist's diagnostic bundle (`.tar` or `.tar.gz`) via RoboCap. `id` is 16 hex digits. Requests must be at least 30 seconds apart, otherwise `429` is returned. Other failures return the corresponding HTTP status and envelope.
-
----
 
 ### 7.12 Bluetooth headset and recording audio
 
@@ -1996,7 +1994,7 @@ Events are published only on the single topic `robocap/<id>/event` (subscribing 
 
 ### 9.3 Topics published by the device
 
-#### robocap//prop/all
+#### `robocap/<id>/prop/all`
 
 The payload contains all fields in Section 6 except some fields of 6.2 "Operating state" (`operational_state`, `guard_reason`, `calibration_task`, `identify_*`, `session_dir`, `recording_format`), flattened at the top level (not wrapped in `payload`):
 
@@ -2012,11 +2010,11 @@ The payload contains all fields in Section 6 except some fields of 6.2 "Operatin
 
 For more real-time recording state, use HTTP `GET /api/v1/recording` (refreshed at about 1 Hz) or events.
 
-#### robocap//event
+#### `robocap/<id>/event`
 
 One line of event JSON per message; see Section 12 for the format.
 
-#### robocap//servicecall-reply/
+#### `robocap/<id>/servicecall-reply/<service>`
 
 ```json
 {"timestamp":1794000000000,"req_id":1794000000001,"errcode":0,"errmsg":"Success","payload":{…}}
@@ -2029,7 +2027,7 @@ One line of event JSON per message; see Section 12 for the format.
 | `errmsg` | string | Result description |
 | `payload` | object | Optional, service-specific data |
 
-#### robocap//data/imu/
+#### `robocap/<id>/data/imu/<0|1>`
 
 ```json
 {"seq":1024,"channel":1,"imu":"right","rate_hz":200.0,"dropped":0,
@@ -2113,7 +2111,7 @@ The stream path is `wrist_<position>` (e.g. `wrist_left`).
 
 #### disk_format — format storage (high risk)
 
-**Permanently deletes all recorded data on the storage.**`payload`: `{}`. If recording is in progress, it is stopped first. A reply with `errcode=0` only means the request was accepted; track progress and the result with the events `STORAGE_FORMAT_START`, `STORAGE_FORMAT_DONE` (`result`), `STORAGE_FORMAT_REJECTED`. During formatting, `guard_reason=disk_formatting`.
+**Permanently deletes all recorded data on the storage.** `payload`: `{}`. If recording is in progress, it is stopped first. A reply with `errcode=0` only means the request was accepted; track progress and the result with the events `STORAGE_FORMAT_START`, `STORAGE_FORMAT_DONE` (`result`), `STORAGE_FORMAT_REJECTED`. During formatting, `guard_reason=disk_formatting`.
 
 Require a second confirmation in the client UI (the device's built-in web page requires typing `FORMAT`).
 
@@ -2174,7 +2172,7 @@ Persisted and applied to the cameras immediately.
 ffplay -rtsp_transport tcp rtsp://192.168.11.1:8554/ch0
 ```
 
-1. Close previews when not in use (set the corresponding positions to `false` with `preview_switch`, or `POST /api/v1/preview/close_all`): previews occupy encoders and bandwidth, and they prevent calibration and self-check from starting.
+3. Close previews when not in use (set the corresponding positions to `false` with `preview_switch`, or `POST /api/v1/preview/close_all`): previews occupy encoders and bandwidth, and they prevent calibration and self-check from starting.
 
 Key points:
 
@@ -2362,7 +2360,7 @@ Events whose level is written as `INFO / WARN` take one of those levels dependin
 | `STORAGE_EXPORT_DEFERRED` | RoboCap | WARN | A firmware update is in progress; USB drive export takes place after the update releases the storage. | `mount_point`, `reason` |
 | `STORAGE_EXPORT_ENDED` | RoboCap | INFO | The computer disconnected; the storage is back to local recording. | — |
 | `STORAGE_FORMAT` | RoboCap | WARN | A storage format request was received (it erases all recorded data). | `recording`, `state` |
-| `STORAGE_FORMAT_DONE` | RoboCap | INFO | ERROR | Formatting finished; ERROR when result is a failure. |
+| `STORAGE_FORMAT_DONE` | RoboCap | INFO / ERROR | Formatting finished; ERROR when result is a failure. | `result`, `duration_ms`, `factory_reset` |
 | `STORAGE_FORMAT_REJECTED` | RoboCap | WARN | The format request was rejected (a format is already in progress). | `reason`, `factory_reset` |
 | `STORAGE_FORMAT_START` | RoboCap | WARN | Storage formatting started. | `factory_reset` |
 | `STORAGE_MCAP_REPAIRED` | RoboCap | WARN | The previous recording was interrupted abnormally; unclosed MCAP files were repaired automatically, truncated at the last complete data chunk. | `count` |
@@ -2549,7 +2547,7 @@ Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 | `USER_KEY_RECORD` | RoboCap | INFO | The user pressed the record key. | `state`, `key_on` |
 | `USER_REBOOT_LOADER` | RoboCap | WARN | The user pressed a key combination to put the device into flashing mode. | `state` |
 
-#### Encryption (5)
+#### Encryption (4)
 
 | Event code | Device | Level | Meaning | data fields |
 |-|-|-|-|-|
