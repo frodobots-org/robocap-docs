@@ -1,8 +1,8 @@
 # RoboCap Device API Reference
 
-Applies to firmware: 1.4.4-rc2 (omni-specs main 54ac231, 2026-11-24)
+Applies to firmware: 1.4.3-rc7 (latest release). Items marked "1.4.4 (not yet released)" are only in development builds and may still change.
 
-Every endpoint lists the firmware version that introduced it ("Since"). "1.4.1 or earlier" means it is in 1.4.1, the oldest release whose source is on record. Versions marked "test build" are only in test firmware so far, not in an official release.
+Every endpoint lists the firmware version that introduced it ("Since"). "1.4.1 or earlier" means it is in 1.4.1, the oldest release whose source is on record. Items marked "1.4.4 (not yet released)" are not in any official release yet; the latest release is 1.4.3-rc7.
 
 ---
 
@@ -136,7 +136,7 @@ mosquitto_sub -h $IP -p 1883 -v -t "robocap/$DEV/prop/all" -t "robocap/$DEV/even
 3. Confirm the result via `GET /api/v1/recording` (poll at 1 Hz) or the events `RECORD_START` / `RECORD_START_FAIL`.
 4. During recording, watch for the events `RECORD_ABORTED` (forcibly stopped to guarantee no frames are lost) and `RECORD_STOP` (`reason` gives the cause).
 5. `POST /api/v1/recording/stop`, then wait until `is_recording=false` (after stopping, the device needs a few seconds to flush data to disk).
-6. Export data: for large volumes, connect USB-C to a computer and copy it as a USB drive (USB export is far faster than WiFi); without a computer, plug a USB stick into the USB-C port and copy to it (7.4.1, test build); small numbers of files can be downloaded over the network with sessions + files.
+6. Export data: for large volumes, connect USB-C to a computer and copy it as a USB drive (USB export is far faster than WiFi); without a computer, plug a USB stick into the USB-C port and copy to it (7.4.1, 1.4.4, not yet released); small numbers of files can be downloaded over the network with sessions + files.
 
 ---
 
@@ -543,6 +543,7 @@ Device storage is mounted on the device as `/frodobots_disk`, with this director
   <YYYYmmdd_HHMMSS>_session<N>/              # one recording = one session
     robocap_segment<k>_video_<camera_position>.mp4  # one file per camera per segment (mp4_db format)
     robocap_segment<k>_audio_bt.mka                 # Bluetooth headset audio, only when audio recording is on (see 7.12)
+    robocap_segment<k>_audio.mka                    # board microphone audio, when the audio source is "mic" (see 7.12)
     …                                        # IMU/magnetometer database files, metadata json, mcap, etc.
     rcalib/<calibration_record>/             # RoboCap's latest calibration result at recording start (see 8.7)
     robowrist_<wrist_id>_<position>/         # one subdirectory per wrist (includes that wrist's rcalib/)
@@ -624,7 +625,7 @@ Request body: `{"mode":"export"}` or `{"mode":"network"}`. Persisted, takes effe
 
 ### 7.4.1 USB stick (copying recordings to a flash drive)
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 A USB flash drive can be plugged into the USB-C data port (directly or through an OTG adapter). The port switches to host role by itself and the device mounts the stick within about 1 second; `GET /api/v1/storage/external` then reports it. Recordings can be copied from device storage to the stick. **Recording straight to the stick is not supported**: a flash drive cannot keep up with the 7+ files a recording writes in parallel.
 
@@ -653,7 +654,7 @@ curl -s -X POST http://$IP/api/v1/storage/external/eject
 
 #### GET /api/v1/storage/external
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 State of the USB stick.
 
@@ -676,7 +677,7 @@ State of the USB stick.
 
 #### GET /api/v1/storage/internal/files, GET /api/v1/storage/external/files
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 Lists one directory of device storage (`internal`) or of the stick (`external`). Query parameter `path`: directory relative to the disk root; empty = root.
 
@@ -690,7 +691,7 @@ Errors: `usb_disk_absent` (external: no usable stick mounted), `invalid_argument
 
 #### POST /api/v1/storage/copy
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 Starts copying files and directories from device storage to the stick. Asynchronous: returns the new job at once; follow it with `GET /api/v1/storage/jobs/{id}`.
 
@@ -711,7 +712,7 @@ Before starting, the device checks that the total size plus 1 MiB fits in the fr
 
 #### GET /api/v1/storage/jobs/{id}
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 State of a copy job. The device keeps the latest 10 jobs; job IDs (`c1`, `c2`, …) restart after a reboot.
 
@@ -733,13 +734,13 @@ Unknown ID: 404 `not_found`. When the job ends, the event `STORAGE_COPY_ENDED` (
 
 #### POST /api/v1/storage/jobs/{id}/cancel
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 Cancels a copy job. No request body. The job becomes `cancelled` shortly afterwards; the file being copied is removed, files already completed stay. Success data: the job. Unknown ID: 404 `not_found`.
 
 #### POST /api/v1/storage/external/eject
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 Flushes and unmounts the stick so that it can be removed safely. No request body. Success data: `{"ejected":true}`; afterwards `GET /api/v1/storage/external` shows `ejected=true` until the stick is unplugged. Emits `STORAGE_USB_EJECTED`.
 
@@ -747,7 +748,7 @@ Errors: `usb_disk_absent` (no stick), `copy_running` (cancel the copy first), `b
 
 #### POST /api/v1/storage/external/format (high risk)
 
-Since: test build, not yet in an official release.
+Since: firmware 1.4.4 (not yet released).
 
 Erases everything on the stick and creates a new file system, then mounts it again. Device storage is not touched.
 
@@ -1026,7 +1027,7 @@ Recent event log (oldest to newest). Query parameter `limit`: 1–1000, default 
 
 ### 7.10 Data encryption
 
-When enabled, camera MP4s are encrypted with ISO CENC (AES-128-CTR), and each file's content key is wrapped with RSA-OAEP and written into the file metadata; only the holder of the paired private key can decrypt. Other sensor data is not encrypted. For the decryption procedure, see the accompanying document "Data Encryption Guide" (`docs/DATA_ENCRYPTION.md`).
+When enabled, camera MP4s are encrypted with ISO CENC (AES-128-CTR), and each file's content key is wrapped with RSA-OAEP and written into the file metadata; only the holder of the paired private key can decrypt. Other sensor data is not encrypted.
 
 - **Enabling**: completes as long as the device is online; the device fetches its own public key from the FrodoBots backend, with no backend confirmation needed.
 - **Disabling**: not possible. Once encryption is enabled on a device it stays enabled; there is no API, release code or other way to turn it off.
@@ -1097,41 +1098,43 @@ Fetches a wrist's diagnostic bundle (`.tar` or `.tar.gz`) via RoboCap. `id` is 1
 A Bluetooth headset (HFP) can record the operator's voice together with the video. The headset is paired on the device; its microphone is recorded into one audio file per segment, next to the camera files (see 7.4):
 
 ```
-robocap_segment<k>_audio_bt.mka     # Matroska, PCM s16le, mono, 16 kHz (mSBC) or 8 kHz (CVSD)
+robocap_segment<k>_audio_bt.mka     # Bluetooth headset: Matroska, PCM s16le, mono, 16 kHz (mSBC) or 8 kHz (CVSD)
+robocap_segment<k>_audio.mka        # board microphone (source "mic"): Matroska, PCM, 48 kHz, 2 channels
 ```
 
 Audio timing (important for alignment): the time of sample *i* = tag `FIRST_SAMPLE_MONOTONIC_US` + *i* × 10⁶ / `SAMPLE_RATE` (µs, `CLOCK_MONOTONIC`, the same clock as the camera frames: MP4 `comment` = `first_frame_monotonic_us`). The tag `BT_LATENCY_US` (currently `85000`) is the fixed audio delay of the Bluetooth path; subtract it to put audio on the video's timeline. The samples and `FIRST_SAMPLE_MONOTONIC_US` themselves are **not** shifted. Other tags: `OPEN_WALLCLOCK_UTC_MS` (reference only, not for alignment), `SOURCE=bluetooth`, `SAMPLE_RATE`, `CHANNELS`, `CODEC` (`mSBC` / `CVSD`), `BT_MAC`, `BT_NAME`, `BT_CONNECTED_AT_START`. Matroska tag names are upper-case; match them case-insensitively. While the headset is disconnected during a recording, silence is written (no gaps) and the device reconnects it by itself.
 
-The Bluetooth endpoints first appeared in 1.4.4 (pairing and connecting a headset); recording audio, the echo test and the recording-headset fields of `GET /api/v1/bt/status` came with 1.4.4-rc2. Fields below are as of 1.4.4-rc2.
+Bluetooth headsets, audio recording and the board microphone are new in 1.4.4 (not yet released); nothing in this section is in 1.4.3-rc7.
 
 Long Bluetooth operations (scan, connect, disconnect, forget) run in the background: the POST only starts them (`{"started":true}`), then poll `GET /api/v1/bt/status` (`busy`, `step`, `last_error`, `last_ok`). Only one operation runs at a time; another one returns `busy`.
 
 #### GET /api/v1/recording/audio
 
-Since: firmware 1.4.4-rc2 (test build, not yet in an official release)
+Since: firmware 1.4.4 (not yet released)
 
 Audio settings of the recording.
 
 | Field | Type | Description |
 |-|-|-|
 | `enabled` | bool | Record audio (persisted, default `false`) |
-| `source` | string | `bt` (Bluetooth headset) or `mic` (board microphone, **not supported yet**) |
-| `mic` | object | Board microphone description: `supported` (false), `channels`, `sample_rate`, `sample_fmt` |
+| `source` | string | `bt` (Bluetooth headset) or `mic` (board microphone) |
+| `denoise` | bool | Board microphone only: noise reduction (RNNoise) keeps voices and removes claps / ambient sound (persisted, default `true`; takes effect at the next recording start). The Bluetooth path is never denoised |
+| `mic` | object | Board microphone description: `supported` (true), `channels`, `sample_rate`, `sample_fmt` |
 | `bt_mac` | string | MAC of the recording headset, `""` when none was added |
 | `bt_volume_pct` | number | Recording level of the headset microphone, 0–150 % |
 | `recording` | bool | A recording is running (settings are locked) |
 
 #### POST /api/v1/recording/audio
 
-Since: firmware 1.4.4-rc2 (test build, not yet in an official release)
+Since: firmware 1.4.4 (not yet released)
 
-Request body: `{"enabled": true}` and/or `{"source": "bt"}` (at least one field). Persisted; takes effect at the **next** recording start. Response: same as GET.
+Request body: any of `{"enabled": true}`, `{"source": "bt"}` / `{"source": "mic"}`, `{"denoise": false}` (at least one field). Persisted; takes effect at the **next** recording start. Response: same as GET.
 
 Error `code`: `invalid_argument` (bad types, unknown source, empty body); `recording` (HTTP 409, a recording is running).
 
 #### GET /api/v1/bt/status
 
-Since: firmware 1.4.4
+Since: firmware 1.4.4 (not yet released)
 
 | Field | Type | Description |
 |-|-|-|
@@ -1153,13 +1156,13 @@ Headsets report battery only in steps of 10 % and only on connect or change; som
 
 #### POST /api/v1/bt/scan
 
-Since: firmware 1.4.4
+Since: firmware 1.4.4 (not yet released)
 
 Starts a 12 s discovery (put the headset in pairing mode first). No body. Result in `GET /api/v1/bt/status` → `devices`.
 
 #### POST /api/v1/bt/connect
 
-Since: firmware 1.4.4
+Since: firmware 1.4.4 (not yet released)
 
 Body: `{"mac":"AA:BB:CC:DD:EE:FF"}`. Pairs if needed, trusts, connects HFP and makes this headset the **recording headset** (persisted). The device reconnects it automatically after it is switched off/on or after a reboot.
 
@@ -1167,25 +1170,25 @@ Error `code`: `invalid_argument` (bad MAC), `busy` (another operation is running
 
 #### POST /api/v1/bt/disconnect
 
-Since: firmware 1.4.4
+Since: firmware 1.4.4 (not yet released)
 
 Body: `{"mac":"…"}`. Drops the link; automatic reconnection of this headset stops until the next connect or reboot. Errors as for connect.
 
 #### POST /api/v1/bt/forget
 
-Since: firmware 1.4.4
+Since: firmware 1.4.4 (not yet released)
 
 Body: `{"mac":"…"}`. Unpairs the headset; if it was the recording headset, the recording headset is cleared. Errors as for connect.
 
 #### POST /api/v1/bt/volume
 
-Since: firmware 1.4.4
+Since: firmware 1.4.4 (not yet released)
 
 Body: `{"which":"mic","pct":120}` or `{"which":"speaker","pct":80}`, `pct` 0–150. `mic` = recording level (persisted, applied at once); `speaker` = headset speaker level of the echo test. Synchronous; response `{"which":"mic","pct":120}`.
 
 #### POST /api/v1/bt/echo
 
-Since: firmware 1.4.4-rc2 (test build, not yet in an official release)
+Since: firmware 1.4.4 (not yet released)
 
 Body: `{"on":true}` / `{"on":false}`. Echo test: the headset microphone is played back on the headset speaker, to check the headset works. Switched off automatically when a recording starts.
 
@@ -2290,16 +2293,16 @@ Events whose level is written as `INFO / WARN` take one of those levels dependin
 
 | Event code | Device | Level | Meaning | data fields |
 |-|-|-|-|-|
-| `BT_HEADSET_CONNECTED` | RoboCap | INFO | The recording Bluetooth headset connected (including the automatic reconnect at power-on). Since 1.4.4-rc2. | `device`, `mac` |
-| `BT_HEADSET_DISCONNECTED` | RoboCap | INFO | The recording Bluetooth headset disconnected (not recording); the device reconnects it when it is switched on again. Since 1.4.4-rc2. | `device`, `mac` |
+| `BT_HEADSET_CONNECTED` | RoboCap | INFO | The recording Bluetooth headset connected (including the automatic reconnect at power-on). Since 1.4.4 (not yet released). | `device`, `mac` |
+| `BT_HEADSET_DISCONNECTED` | RoboCap | INFO | The recording Bluetooth headset disconnected (not recording); the device reconnects it when it is switched on again. Since 1.4.4 (not yet released). | `device`, `mac` |
 | `CAPTURE_DROP` | Both | WARN | A camera/sensor occasionally dropped frames (recorded in the metadata); recording continues. If there is no data for 3 consecutive seconds, the whole recording is stopped (capture_drop). | `device`, `stream`, `lost`, `lost_total`, `total_lost`, `mode` |
 | `DISK_SLOW` | Both | WARN | Storage writes are slow: more than half of the write cache is in use (up to 20 seconds can be buffered). If it slows further, the whole recording is stopped (disk_too_slow). | `writer`, `depth`, `capacity`, `horizon_s`, `stream`, `pending`, `budget`, `free_kb` |
 | `METADATA_UPDATED` | RoboCap | INFO | Capture information (operator, task, environment, GPS and other custom fields) was modified; it is written to files from the next recording (the next mp4 segment) onward. | `keys`, `op`, `changed`, `key` |
 | `RECORD_ABORTED` | Both | ERROR | To guarantee no frame loss, the entire recording (RoboCap and all wrists) was forcibly stopped; for a standalone wrist recording, the wrist's local recording is stopped. reason is the stop reason, and device/stream identify which device and which data stream. Segments already recorded are complete and usable. | `reason`, `device`, `stream`, `last_good_seq`, `detail`, `state` |
 | `RECORD_ABORT_REQUESTED` | Wrist | ERROR | The wrist detected a problem that would lose data and requested RoboCap to stop the entire recording (abort_reason is the reason). | `abort_reason`, `detail` |
-| `RECORD_AUDIO_BT_DISCONNECTED` | RoboCap | WARN | The Bluetooth headset disconnected during a recording; recording goes on and the audio is silent until the headset is back (it reconnects by itself). Since 1.4.4-rc2. | `device`, `mac` |
-| `RECORD_AUDIO_BT_RECONNECTED` | RoboCap | INFO | The Bluetooth headset is back during a recording; its audio is recorded again. Since 1.4.4-rc2. | `device`, `mac` |
-| `RECORD_AUDIO_START_FAILED` | RoboCap | ERROR | Bluetooth audio capture could not start with the recording; this recording has no audio file (video is fine). Since 1.4.4-rc2. | `device`, `source` |
+| `RECORD_AUDIO_BT_DISCONNECTED` | RoboCap | WARN | The Bluetooth headset disconnected during a recording; recording goes on and the audio is silent until the headset is back (it reconnects by itself). Since 1.4.4 (not yet released). | `device`, `mac` |
+| `RECORD_AUDIO_BT_RECONNECTED` | RoboCap | INFO | The Bluetooth headset is back during a recording; its audio is recorded again. Since 1.4.4 (not yet released). | `device`, `mac` |
+| `RECORD_AUDIO_START_FAILED` | RoboCap | ERROR | Bluetooth audio capture could not start with the recording; this recording has no audio file (video is fine). Since 1.4.4 (not yet released). | `device`, `source` |
 | `RECORD_FORMAT_SET` | RoboCap | INFO | The recording format was changed (mp4_db or mcap); takes effect from the next recording. | `source`, `req_id`, `format` |
 | `RECORD_JOB_DONE` | RoboCap | INFO | The background job for starting/stopping recording completed (with duration). | `op`, `result`, `duration_ms` |
 | `RECORD_MCAP_AUTHORIZED` | RoboCap | WARN | A backend release code was used to allow this device to record unencrypted MCAP; any encryption public key on the device is kept. | `token_tail`, `consumed_at` |
@@ -2385,7 +2388,7 @@ Events whose level is written as `INFO / WARN` take one of those levels dependin
 
 #### USB stick (7)
 
-Since: test build, not yet in an official release (see 7.4.1).
+Since: firmware 1.4.4 (not yet released) (see 7.4.1).
 
 | Event code | Device | Level | Meaning | data fields |
 |-|-|-|-|-|
