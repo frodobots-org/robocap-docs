@@ -461,13 +461,12 @@ Request body:
 
 | Field | Type | Required | Description |
 |-|-|-|-|
-| `format` | string | Yes | `mp4_db` (default: one MP4 per camera + sensor database files, supports encryption) or `mcap` |
-| `token` | string | Required when switching to `mcap` | A one-time **release code** specific to this device. MCAP is not encrypted, so switching requires authorization; switching back to `mp4_db` does not. **Contact the FrodoBots backend developers to obtain a release code** |
+| `format` | string | Yes | `mp4_db` (default: one MP4 per camera + sensor database files) or `mcap`. Both formats follow the device's encryption setting: when encryption is on, both are encrypted |
 | `req_id` | string | No | Echoed |
 
-The device verifies the release code online against the FrodoBots backend, so the device must have internet access during verification. A release code can be used only once.
+Switching between `mp4_db` and `mcap` is free in both directions and never changes whether recordings are encrypted (1.4.4, not yet released; MCAP encryption is also new in 1.4.4).
 
-Success response `data`: `{"recording_format":"mcap"}`. The `RECORD_FORMAT_SET` event is emitted; when a release code is used, `RECORD_MCAP_AUTHORIZED` is also emitted.
+Success response `data`: `{"recording_format":"mcap"}`. The `RECORD_FORMAT_SET` event is emitted.
 
 Error `code`:
 
@@ -475,14 +474,6 @@ Error `code`:
 |-|-|
 | `invalid_argument` | `format` is not `mp4_db` / `mcap` |
 | `recording_active` | Recording in progress |
-| `token_required` | Switching to `mcap` without `token` |
-| `core_unavailable` | Device ID not yet available (just after boot) |
-| `refused` | The backend rejected the release code (already used, expired, or not for this device); `message` is the reason given by the backend |
-| `no_internet` | The device cannot reach the backend (no internet / timeout) |
-| `tls_error` | TLS handshake with the backend failed |
-| `device_not_registered` | The backend cannot find this device |
-| `rate_limited` | Too many requests; `message` gives the required wait time |
-| `bad_reply` / `server_error` | The backend returned an abnormal response |
 
 ### 7.3 Capture metadata
 
@@ -1027,7 +1018,9 @@ Recent event log (oldest to newest). Query parameter `limit`: 1–1000, default 
 
 ### 7.10 Data encryption
 
-When enabled, camera MP4s are encrypted with ISO CENC (AES-128-CTR), and each file's content key is wrapped with RSA-OAEP and written into the file metadata; only the holder of the paired private key can decrypt. Other sensor data is not encrypted.
+When enabled, camera MP4s are encrypted with ISO CENC (AES-128-CTR) and MCAP recordings with AES-128-GCM (1.4.4, not yet released); each file's content key is wrapped with RSA-OAEP and written into the file; only the holder of the paired private key can decrypt.
+
+**Once enabled, encryption is permanent.** All data recorded afterwards is encrypted for good: there is no API, page, release code, factory reset or firmware update that switches it off.
 
 - **Enabling**: completes as long as the device is online; the device fetches its own public key from the FrodoBots backend, with no backend confirmation needed.
 - **Disabling**: not possible. Once encryption is enabled on a device it stays enabled; there is no API, release code or other way to turn it off.
@@ -2200,9 +2193,7 @@ Key points:
 | `timeout` | 503 | The core did not respond within 3 seconds (the command still executes later; query the status again) |
 | `too_many_streams` | 409 | The limit of 4 SSE subscriptions has been reached |
 | `recording_active` | 409 | The operation is not allowed during recording |
-| `token_required` | 409 | A release code is required (Contact the FrodoBots backend developers to obtain a release code.) |
-| `refused` | 409 | The backend rejected the release code |
-| `no_internet` / `tls_error` / `device_not_registered` / `rate_limited` / `bad_reply` / `server_error` | 409 | Communication with the FrodoBots backend failed (release code verification, encryption switch) |
+| `no_internet` / `tls_error` / `device_not_registered` / `rate_limited` / `bad_reply` / `server_error` | 409 | Communication with the FrodoBots backend failed (enabling encryption) |
 | `wifi_busy` / `device_busy` | 409 | A request is already in progress / the device queue is busy |
 | `pairing_busy` / `recording_busy` | 409 | Pairing already in progress / cannot pair during recording |
 | `slave_offline` | 409 | Wrist offline |
@@ -2305,7 +2296,6 @@ Events whose level is written as `INFO / WARN` take one of those levels dependin
 | `RECORD_AUDIO_START_FAILED` | RoboCap | ERROR | Bluetooth audio capture could not start with the recording; this recording has no audio file (video is fine). Since 1.4.4 (not yet released). | `device`, `source` |
 | `RECORD_FORMAT_SET` | RoboCap | INFO | The recording format was changed (mp4_db or mcap); takes effect from the next recording. | `source`, `req_id`, `format` |
 | `RECORD_JOB_DONE` | RoboCap | INFO | The background job for starting/stopping recording completed (with duration). | `op`, `result`, `duration_ms` |
-| `RECORD_MCAP_AUTHORIZED` | RoboCap | WARN | A backend release code was used to allow this device to record unencrypted MCAP; any encryption public key on the device is kept. | `token_tail`, `consumed_at` |
 | `RECORD_PTS_BACKWARD` | RoboCap | ERROR | The timestamps of a video source jumped backward (usually because the wrist re-synchronized its time); these frames cannot be written to the file, and the whole recording has been stopped. | `device`, `stream`, `backward_ns`, `dropped`, `suppressed`, `duration_ms` |
 | `RECORD_PTS_BACKWARD_SUMMARY` | RoboCap | ERROR | Summary of backward timestamp jumps at segment end: how many frames were dropped in total, how long it lasted, and the largest backward jump. | `device`, `stream`, `dropped`, `backward_ns`, `duration_ms` |
 | `RECORD_REFUSED` | RoboCap | INFO / WARN | A request to start recording was refused because calibration or the geometry self-check is in progress (reason is calibrating / selfcheck_running / imu_calibrating); WARN when the record key press was refused. | `source`, `req_id`, `reason`, `state` |
