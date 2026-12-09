@@ -1025,6 +1025,18 @@ When enabled, camera MP4s are encrypted with ISO CENC (AES-128-CTR) and MCAP rec
 - **Enabling**: completes as long as the device is online; the device fetches its own public key from the FrodoBots backend, with no backend confirmation needed.
 - **Disabling**: not possible. Once encryption is enabled on a device it stays enabled; there is no API, release code or other way to turn it off.
 
+#### Using your own key
+
+By default FrodoBots generates the device's keypair and keeps the private key, which the device's owner can download from [keys.robocap.io](https://keys.robocap.io). An owner can instead have the device encrypt with a public key of their own, so that only they hold the private key. This is offered on request: ask your FrodoBots contact to enable it for your account.
+
+1. Generate an RSA-2048 keypair (public exponent 65537), for example `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem` followed by `openssl pkey -in private.pem -pubout -out public.pem`. Other key types and sizes are refused.
+2. On the **Own keys** tab of keys.robocap.io, set `public.pem` on the device. Never upload the private key.
+3. Only then enable encryption on the device. `POST /api/v1/encryption/enable` fetches whichever public key is current for the device at that moment, and `GET /api/v1/encryption` then reports its `key_version` and `fingerprint`.
+
+The order matters. The device fetches its key when encryption is enabled and encryption is permanent, so a key set afterwards is refused and the device keeps the key it already has.
+
+FrodoBots never holds the private key for a key set this way. It cannot be downloaded from keys.robocap.io, FrodoBots cannot decrypt those recordings, and they cannot be recovered if the private key is lost. To decrypt, import your own keypair into the [RoboCap decryption SDK](https://github.com/frodobots-org/robocap-decryption-sdk) under the device ID and the key version the device reports. The docs on keys.robocap.io walk through each step once the feature is enabled for your account.
+
 #### GET /api/v1/encryption
 
 Since: firmware 1.4.1 or earlier
